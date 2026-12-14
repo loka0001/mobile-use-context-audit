@@ -1,0 +1,108 @@
+diff --git a/minitap/mobile_use/agents/contextor/contextor.py b/minitap/mobile_use/agents/contextor/contextor.py
+index 45df4fb..7ddaa9e 100644
+--- a/minitap/mobile_use/agents/contextor/contextor.py
++++ b/minitap/mobile_use/agents/contextor/contextor.py
+@@ -154,7 +154,7 @@ class ContextorNode:
+             subgoal_plan="\n".join([str(subgoal) for subgoal in subgoal_plan]),
+             locked_app_package=locked_app_package,
+             current_app_package=current_app_package,
+-            agents_thoughts=agents_thoughts[:MAX_AGENTS_THOUGHTS],
++            agents_thoughts=agents_thoughts[-MAX_AGENTS_THOUGHTS:],
+         )
+ 
+         messages = [
+diff --git a/minitap/mobile_use/agents/cortex/cortex.py b/minitap/mobile_use/agents/cortex/cortex.py
+index ee123d5..688b521 100644
+--- a/minitap/mobile_use/agents/cortex/cortex.py
++++ b/minitap/mobile_use/agents/cortex/cortex.py
+@@ -1,4 +1,3 @@
+-import json
+ from pathlib import Path
+ 
+ from jinja2 import Template
+@@ -27,6 +26,7 @@ from minitap.mobile_use.tools.index import (
+ from minitap.mobile_use.utils.conversations import get_screenshot_message_for_llm
+ from minitap.mobile_use.utils.decorators import wrap_with_callbacks
+ from minitap.mobile_use.utils.logger import get_logger
++from minitap.mobile_use.utils.ui_hierarchy import format_ui_hierarchy
+ 
+ logger = get_logger(__name__)
+ 
+@@ -62,25 +62,27 @@ class CortexNode:
+             executor_tools_list=format_tools_list(ctx=self.ctx, wrappers=executor_wrappers),
+             locked_app_package=current_locked_app_package,
+         )
++        device_info = "Here are my device info:\n" + self.ctx.device.to_str()
++        if state.device_date:
++            device_info += f"Device date: {state.device_date}\n"
++        if state.focused_app_info:
++            device_info += f"Focused app info: {state.focused_app_info}\n"
+         messages = [
+             SystemMessage(content=system_message),
+-            HumanMessage(
+-                content="Here are my device info:\n"
+-                + self.ctx.device.to_str()
+-                + f"Device date: {state.device_date}\n"
+-                if state.device_date
+-                else "" + f"Focused app info: {state.focused_app_info}\n"
+-                if state.focused_app_info
+-                else ""
+-            ),
++            HumanMessage(content=device_info),
+         ]
+         for thought in state.agents_thoughts:
+             messages.append(AIMessage(content=thought))
+ 
+         if state.latest_ui_hierarchy:
+             ui_hierarchy_dict: list[dict] = state.latest_ui_hierarchy
+-            ui_hierarchy_str = json.dumps(ui_hierarchy_dict, indent=2, ensure_ascii=False)
+-            messages.append(HumanMessage(content="Here is the UI hierarchy:\n" + ui_hierarchy_str))
++            ui_hierarchy_str = format_ui_hierarchy(ui_hierarchy_dict)
++            messages.append(
++                HumanMessage(
++                    content="Here is the UI hierarchy (omitted attributes are false or empty):\n"
++                    + ui_hierarchy_str
++                )
++            )
+ 
+         if state.latest_screenshot:
+             controller = create_device_controller(self.ctx)
+diff --git a/minitap/mobile_use/utils/ui_hierarchy.py b/minitap/mobile_use/utils/ui_hierarchy.py
+index 7db8470..9a8d990 100644
+--- a/minitap/mobile_use/utils/ui_hierarchy.py
++++ b/minitap/mobile_use/utils/ui_hierarchy.py
+@@ -1,3 +1,5 @@
++import json
++
+ from pydantic import BaseModel, Field
+ 
+ from minitap.mobile_use.utils.logger import get_logger
+@@ -130,3 +132,28 @@ def get_bounds_for_element(element: dict) -> ElementBounds | None:
+             logger.error(f"Failed to validate bounds: {e}")
+             return None
+     return None
++
++
++def _without_defaults(element: dict) -> dict:
++    """Drop attributes that hold their default value ("false" or empty) and the
++    accessibilityText copy of content-desc. Nested children are kept."""
++    out = {}
++    for key, value in element.items():
++        if key == "accessibilityText" and value == element.get("content-desc"):
++            continue
++        if value in ("", "false"):
++            continue
++        if key == "children" and isinstance(value, list):
++            value = [_without_defaults(c) if isinstance(c, dict) else c for c in value]
++        out[key] = value
++    return out
++
++
++def format_ui_hierarchy(elements: list[dict]) -> str:
++    """Compact JSON for the LLM. Boolean attributes that are absent are false and
++    text attributes that are absent are empty."""
++    return json.dumps(
++        [_without_defaults(e) if isinstance(e, dict) else e for e in elements],
++        ensure_ascii=False,
++        separators=(",", ":"),
++    )
