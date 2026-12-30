@@ -1,5 +1,11 @@
 # Cortex context fixes for mobile-use
 
+[![ci](https://github.com/loka0001/mobile-use-context-audit/actions/workflows/ci.yml/badge.svg)](https://github.com/loka0001/mobile-use-context-audit/actions/workflows/ci.yml)
+
+![Tests reproducing the bugs on the released package, then passing with the patch](docs/screenshot.png)
+
+An independent audit of [minitap-ai/mobile-use](https://github.com/minitap-ai/mobile-use), not affiliated with Minitap.
+
 Two bugs in what the Cortex agent sends to the model, and a lossless change that cuts the UI hierarchy it sends by 64%. Measured on 608 real screens from 89 Android apps.
 
 Checked against `minitap-mobile-use` 4.0.0 from PyPI and `main` at `da43d20` (8 Dec 2026). The patch is three files, +42 / −13 lines.
@@ -104,3 +110,7 @@ PYTHONPATH=mobile-use:tests pytest tests/test_fixed.py
 ## About the data
 
 AndroidControl is a Google Research dataset of real app sessions recorded as accessibility trees. `screens/convert.py` writes each tree in the XML format `uiautomator2.dump_hierarchy()` produces, which is built from the same accessibility nodes, and keeps only nodes visible to the user. A live dump also includes some off-screen nodes, so these counts are on the low side. `tests/fixtures/real_screen.xml` is one converted screen from the dataset.
+
+## License
+
+[MIT](LICENSE) for this repository. `fix.patch` changes mobile-use code, which is Apache-2.0. The AndroidControl sample screen keeps its dataset license.
